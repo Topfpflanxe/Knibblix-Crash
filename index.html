@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script></head><body>
 <title>Papierbande</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Patrick+Hand&display=swap">
@@ -110,6 +110,7 @@ let brewTimer=null;
 const dn=id=>{if(G&&G.nick&&G.team[0]!==G.nick.id){delete G.nick;save()}return G&&G.nick&&G.nick.id===id?G.nick.name:DEFS[id].name};
 const readyEvo=()=>G?Object.keys(G.roster).filter(i=>(G.roster[i].kills||0)>=EVO_KILLS&&!G.roster[i].evo):[];
 const ELEM=false; // Schere-Stein-Papier-System: erst mit mehr Knibblixen einschalten
+const wheelOn=()=>ELEM||!!(B&&B.me&&B.me.team.some(m=>m.evo)); // Kreis zeigen: Element-System an ODER Faltmeister im Team
 const beats=(a,b)=>ELEM&&(a+1)%3===b; // SCHNIPP>WICKEL>KNÜLL>SCHNIPP
 const mult=(a,b)=>beats(a,b)?1.8:beats(b,a)?.5:1;
 // Attacke: [Name, Schaden, Kritchance, Animation, Spruch]; Nr. 0 Basis, 1 Element, 2 Glück, 3 Konter
@@ -152,7 +153,7 @@ const INFO={paule:'Ausgewogen. Der ehrliche Allrounder.',rudi:'Flink. Schlägt o
 const KEY='papierbande-v2';
 let G=null;
 try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&x.roster&&x.team&&x.team.every(i=>DEFS[i]&&x.roster[i]))G=x;if(G){G.team=G.team.slice(0,3);if(G.potions==null){G.potions=5;G.brewQ=0;G.brewEnd=0}}}catch(e){}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(G))}catch(e){}}
+function save(){try{if(G)G.ts=Date.now();localStorage.setItem(KEY,JSON.stringify(G))}catch(e){}cloudPush()}
 const lvMul=l=>1+.08*(l-1);
 const maxHp=(id,l)=>Math.round(DEFS[id].hp*lvMul(l));
 const need=l=>30+12*l;
@@ -384,7 +385,7 @@ const ptrs=new Map();let pinch=null;
 const local=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/SC,(e.clientY-r.top)/SC]};
 cv.addEventListener('pointerdown',e=>{
  const[x,y]=local(e);
- if(scene==='battle'){if(!ELEM)return;if(bigWheel)bigWheel=false;else{const g=wheelGeo();if(Math.hypot(x-g.x,y-g.y)<g.R+24){bigWheel=true;beep(600,.08)}}return}
+ if(scene==='battle'){if(!wheelOn())return;if(bigWheel)bigWheel=false;else{const g=wheelGeo();if(Math.hypot(x-g.x,y-g.y)<g.R+24){bigWheel=true;beep(600,.08)}}return}
  ptrs.set(e.pointerId,[x,y]);if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||1,z:zmul};drag=null}else if(ptrs.size===1)drag={x,y,cx:cam.x,cy:cam.y,moved:false};try{cv.setPointerCapture(e.pointerId)}catch(_){}
 });
 cv.addEventListener('pointermove',e=>{if(scene==='camp'&&ptrs.has(e.pointerId)){ptrs.set(e.pointerId,local(e));if(pinch&&ptrs.size>=2){const[a,b]=[...ptrs.values()],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,z1=zoom(),wx=(mx-W/2)/z1+cam.x,wy=(my-H/2)/z1+cam.y;zmul=Math.max(.5,Math.min(2.5,pinch.z*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d));const z2=zoom();cam.x=wx-(mx-W/2)/z2;cam.y=wy-(my-H/2)/z2;clampCam();return}}if(!drag||scene!=='camp')return;const[x,y]=local(e),z=zoom();if(Math.hypot(x-drag.x,y-drag.y)>8)drag.moved=true;if(drag.moved){cam.x=drag.cx-(x-drag.x)/z;cam.y=drag.cy-(y-drag.y)/z;clampCam()}});
@@ -437,7 +438,7 @@ function wheel(){
 }
 function battle(){
  backdrop(true);
- if(ELEM&&!bigWheel)wheel();
+ if(wheelOn()&&!bigWheel)wheel();
  for(const s of['foe','me']){
   const side=B[s],f=act(s),v=side.v,p=pos(s),sc=gsc()*(s==='me'?1:.92)*(f.boss?1.22:1);
   if(!v.gone){shadow(p.x+v.dx,p.y,35*sc);ctx.save();ctx.translate(p.x+v.dx,p.y+v.dy);ctx.translate(0,-55*sc);ctx.rotate(v.rot);ctx.translate(0,55*sc);ctx.scale(sc*v.sx*(s==='me'?1:-1),sc*v.sy);drawGuy(ctx,f.id,now+(s==='me'?0:1.3),v.mood);if(s==='foe'&&CAP)capDraw(ctx);ctx.restore()}
@@ -453,7 +454,7 @@ function battle(){
   side.team.forEach((m,i)=>oval(ctx,bx+10+i*15,by+77,5,5,m.hp>0?(i===side.i?'#ffc83d':'#fff'):'#555',2));
  }
  if(B.reveal)for(const s of['me','foe']){const p=B.reveal,x=W*(s==='me'?.26:.74),y=H*.38,k=Math.min(1,p.t*5);ctx.save();ctx.translate(x,y);ctx.rotate(s==='me'?-.06:.06);ctx.scale(Math.abs(Math.cos((1-k)*Math.PI/2))||.02,1);const w=W*.43;poly([[-w/2,-32],[w/2,-30],[w/2-3,32],[-w/2+2,30]],p.win===s?'#ffc83d':'#fff8e8',4);ctx.fillStyle=INK;ctx.textAlign='center';ctx.font="15px 'Luckiest Guy',Impact";ctx.fillText(p[s],0,-3,w-12);ctx.font="16px 'Patrick Hand',cursive";ctx.fillText(p[s+'Sub'],0,19,w-12);ctx.restore();p.t+=.008}
- if(ELEM&&bigWheel)wheel();
+ if(wheelOn()&&bigWheel)wheel();
 }
 
 const ease=p=>p*p*(3-2*p);
@@ -805,7 +806,7 @@ function log(t){const l=document.getElementById('log');if(l)l.textContent=t}
 function panelBusy(){tutLeave();panel.innerHTML='';panel.className='fight';add('div','','').id='log'}
 function fightUI(){
  panel.innerHTML='';panel.className='fight';const f=act('me'),d=DEFS[f.id],o=DEFS[act('foe').id],k=mult(d.type,o.type),four=ELEM&&f.lv>=COUNTER_LV;
- add('div','',!ELEM?'Such dir einen Angriff aus!':k>1?'Vorteil! Flucht wird bestraft.':k<1?(four?'Nachteil: Konter, Basis oder Wechsel.':'Nachteil: Basis oder wechseln.'):'Gleiche Art: Basis ist stärker.').id='log';
+ add('div','',!ELEM?(wheelOn()?'Tipp den Kreis: Wer schlägt wen?':'Such dir einen Angriff aus!'):k>1?'Vorteil! Flucht wird bestraft.':k<1?(four?'Nachteil: Konter, Basis oder Wechsel.':'Nachteil: Basis oder wechseln.'):'Gleiche Art: Basis ist stärker.').id='log';
  const g=add('div','moves'+(four?' four':'')+(ELEM||f.evo?'':' two'),'');
  for(const i of ELEM?(four?[MAIN,0,2,COUNTER]:[MAIN,0,2]):(f.evo?[0,2,MAIN]:[0,2])){const m=d.moves[i],main=i===MAIN,left=f.ap[i],q=power(f,act('foe'),i),name=four?m[0]:m[0].replace('Taschentuch-','Taschentuch-<wbr>').replace('Mitternachts','Mitternachts<wbr>').replace('Schattenschnipp','Schatten<wbr>schnipp');
   const dmg=Math.round(m[1]*lvMul(f.lv)*q)+' Schaden',ap=left==null?'AP ∞':'AP '+left+'/'+AP[i];
@@ -926,6 +927,54 @@ function loop(ts){
  if(flash>0){ctx.fillStyle=`rgba(255,255,255,${flash})`;ctx.fillRect(0,0,W,H);flash-=dt*4}
  requestAnimationFrame(loop);
 }
+
+/* ---------- Konto (Supabase): Name + Passwort, ohne E-Mail ---------- */
+// HIER eintragen (Supabase > Project Settings > API): Project URL und anon public key
+const SB_URL='https://jixristlyofoqibfkowc.supabase.co',SB_KEY='sb_publishable_ND0qjJJGLOsJApMx5gXHzQ_4NoGUo-X';
+let SB=null,cloudT=0;
+try{if(SB_URL&&SB_KEY&&window.supabase)SB=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
+// Name -> technische Pseudo-Mail (nie verschickt, E-Mail-Bestätigung muss in Supabase AUS sein)
+const pseudo=n=>'u'+[...new TextEncoder().encode(n.trim().toLowerCase())].map(b=>b.toString(16).padStart(2,'0')).join('')+'@papierbande.app';
+function cloudPush(){if(!SB)return;clearTimeout(cloudT);cloudT=setTimeout(async()=>{try{const{data:{session}}=await SB.auth.getSession();if(!session||!G)return;await SB.from('saves').upsert({user_id:session.user.id,data:G,updated_at:new Date().toISOString()})}catch(e){}},2000)}
+async function cloudPull(){ // true = Stand vom Konto übernommen
+ try{const{data:{session}}=await SB.auth.getSession();if(!session)return false;
+  const{data}=await SB.from('saves').select('data').eq('user_id',session.user.id).maybeSingle();
+  const c=data&&data.data;
+  if(c&&c.roster&&(!G||(c.ts||0)>(G.ts||0))){localStorage.setItem(KEY,JSON.stringify(c));return true}
+  if(G)cloudPush();
+ }catch(e){}return false}
+function accountUI(){
+ const old=document.getElementById('acct');if(old){old.remove();return}
+ const d=document.createElement('div');d.id='acct';d.style.cssText='position:fixed;inset:0;z-index:98;background:rgba(23,18,15,.8);display:flex;align-items:center;justify-content:center;padding:16px';
+ const box=document.createElement('div');box.style.cssText='background:var(--card);border:4px solid var(--ink);border-radius:14px;padding:14px;max-width:340px;width:100%;display:flex;flex-direction:column;gap:8px;-webkit-user-select:text;user-select:text';d.appendChild(box);document.body.appendChild(d);
+ const msg=t=>{const m=box.querySelector('.am');if(m)m.textContent=t};
+ const inp=(ph,type)=>{const i=document.createElement('input');i.placeholder=ph;i.type=type||'text';i.maxLength=24;i.style.cssText='font:inherit;padding:8px;border:3px solid var(--ink);border-radius:8px;min-width:0';return i};
+ const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+ const close=btn('Schließen',()=>d.remove());
+ async function draw(){
+  box.innerHTML='<b style="font-size:22px">👤 Konto</b>';
+  if(!SB){box.insertAdjacentHTML('beforeend','<div>Konten sind noch nicht eingerichtet (Supabase-Daten fehlen im Code).</div>');box.appendChild(close);return}
+  const{data:{session}}=await SB.auth.getSession();
+  if(session){
+   box.insertAdjacentHTML('beforeend','<div>Eingeloggt. Dein Spielstand wird automatisch gespeichert und ist auf jedem Gerät derselbe.</div><div class="am"></div>');
+   box.appendChild(btn('Jetzt speichern',async()=>{await cloudPush();msg('Gespeichert ✔')}));
+   box.appendChild(btn('Ausloggen',async()=>{await SB.auth.signOut();draw()}));box.appendChild(close);return}
+  const n=inp('Name'),pw=inp('Passwort (min. 6 Zeichen)','password');
+  box.insertAdjacentHTML('beforeend','<div>Name + Passwort reicht, keine E-Mail. Passwort merken, es lässt sich nicht zurücksetzen!</div>');
+  box.appendChild(n);box.appendChild(pw);box.insertAdjacentHTML('beforeend','<div class="am" style="color:#d83a2e"></div>');
+  const go=async reg=>{
+   const name=n.value.replace(/[<>&]/g,'').trim();if(name.length<2||pw.value.length<6){msg('Name min. 2, Passwort min. 6 Zeichen.');return}
+   msg('Moment…');
+   const cred={email:pseudo(name),password:pw.value};
+   const r=reg?await SB.auth.signUp(cred):await SB.auth.signInWithPassword(cred);
+   if(r.error){msg(/registered|exists/i.test(r.error.message)?'Name ist schon vergeben.':/invalid/i.test(r.error.message)?'Name oder Passwort falsch.':r.error.message);return}
+   if(!r.data.session){msg('Bitte in Supabase die E-Mail-Bestätigung ausschalten.');return}
+   if(await cloudPull()){location.reload();return}
+   cloudPush();draw()};
+  box.appendChild(btn('Einloggen',()=>go(false)));box.appendChild(btn('Neues Konto',()=>go(true)));box.appendChild(close)}
+ draw()}
+{const b=document.createElement('button');b.textContent='👤';b.setAttribute('aria-label','Konto');b.style.cssText='position:fixed;top:max(6px,env(safe-area-inset-top,0px));right:6px;z-index:60;padding:2px 8px;font-size:18px;opacity:.85';b.onclick=accountUI;document.body.appendChild(b)}
+if(SB)SB.auth.getSession().then(async({data:{session}})=>{if(session&&await cloudPull())location.reload()});
 resize();
 if(G){syncRoam();for(let i=1;i<3;i++)if(open_(i))unfold[i]=2.2;goCamp()}else{G=null;cv.classList.add('drag');starterUI()}
 requestAnimationFrame(loop);
