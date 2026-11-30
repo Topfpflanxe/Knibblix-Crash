@@ -960,14 +960,15 @@ function accountUI(){
   if(!SB){box.insertAdjacentHTML('beforeend','<div>Konten sind noch nicht eingerichtet (Supabase-Daten fehlen im Code).</div>');box.appendChild(close);return}
   const{data:{session}}=await SB.auth.getSession();
   if(session){
-   box.insertAdjacentHTML('beforeend','<div>Eingeloggt. Dein Spielstand wird automatisch gespeichert und ist auf jedem Gerät derselbe.</div><div class="am"></div>');
+   let who='';try{const h=(session.user.email||'').split('@')[0].slice(1).match(/../g)||[];who=new TextDecoder().decode(new Uint8Array(h.map(x=>parseInt(x,16))))}catch(e){}
+   box.insertAdjacentHTML('beforeend','<div>Eingeloggt als <b>'+(who||'?').replace(/[<>&]/g,'')+'</b>. Dein Spielstand wird automatisch gespeichert und ist auf jedem Gerät derselbe.</div><div class="am"></div>');
    box.appendChild(btn('Jetzt speichern',async()=>{msg('…');const e=await cloudSave();msg(e?'Fehler: '+e:'Gespeichert ✔')}));
    let sure=false;const ld=btn('Stand vom Konto laden',async()=>{if(!sure){sure=true;ld.textContent='Lokalen Stand ersetzen? Nochmal tippen';return}
     const{data:{session}}=await SB.auth.getSession();const{data,error}=await SB.from('saves').select('data').eq('user_id',session.user.id).maybeSingle();
     if(error||!data||!data.data||!data.data.roster){msg(error?'Fehler: '+error.message:'Im Konto liegt noch kein Spielstand.');return}
     localStorage.setItem(KEY,JSON.stringify(data.data));location.reload()});box.appendChild(ld);
    if(syncErr)msg('Letzter Sync-Fehler: '+syncErr);
-   box.appendChild(btn('Ausloggen',async()=>{await SB.auth.signOut();draw()}));box.appendChild(close);return}
+   box.appendChild(btn('Ausloggen',async()=>{try{await SB.auth.signOut({scope:'local'})}catch(e){}try{Object.keys(localStorage).filter(k=>/^sb-.*auth-token/.test(k)).forEach(k=>localStorage.removeItem(k))}catch(e){}draw()}));box.appendChild(close);return}
   const n=inp('Name'),pw=inp('Passwort (min. 6 Zeichen)','password');
   box.insertAdjacentHTML('beforeend','<div>Name + Passwort reicht, keine E-Mail. Passwort merken, es lässt sich nicht zurücksetzen!</div>');
   box.appendChild(n);box.appendChild(pw);box.insertAdjacentHTML('beforeend','<div class="am" style="color:#d83a2e"></div>');
