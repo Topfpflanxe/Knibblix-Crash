@@ -935,14 +935,18 @@ let SB=null,cloudT=0;
 try{if(SB_URL&&SB_KEY&&window.supabase)SB=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){}
 // Name -> technische Pseudo-Mail (nie verschickt, E-Mail-Bestätigung muss in Supabase AUS sein)
 const pseudo=n=>'u'+[...new TextEncoder().encode(n.trim().toLowerCase())].map(b=>b.toString(16).padStart(2,'0')).join('')+'@papierbande.app';
-function cloudPush(){if(!SB)return;clearTimeout(cloudT);cloudT=setTimeout(async()=>{try{const{data:{session}}=await SB.auth.getSession();if(!session||!G)return;await SB.from('saves').upsert({user_id:session.user.id,data:G,updated_at:new Date().toISOString()})}catch(e){}},2000)}
-async function cloudPull(){ // true = Stand vom Konto übernommen
+const score=g=>g&&g.roster?Object.keys(g.roster).reduce((a,i)=>a+1000+g.roster[i].lv*100+(g.roster[i].xp||0)+(g.roster[i].kills||0)*20+(g.roster[i].evo?500:0),0)+(g.wins||0)*10:0;
+let syncErr='';
+async function cloudSave(){try{const{data:{session}}=await SB.auth.getSession();if(!session||!G)return syncErr='Nicht eingeloggt.';const{error}=await SB.from('saves').upsert({user_id:session.user.id,data:G,updated_at:new Date().toISOString()});return syncErr=error?error.message:''}catch(e){return syncErr=String(e.message||e)}}
+function cloudPush(){if(!SB)return;clearTimeout(cloudT);cloudT=setTimeout(cloudSave,2000)}
+async function cloudPull(){ // true = Stand vom Konto übernommen. Gewinnt, wer mehr Fortschritt hat (nicht wer neuer ist).
  try{const{data:{session}}=await SB.auth.getSession();if(!session)return false;
-  const{data}=await SB.from('saves').select('data').eq('user_id',session.user.id).maybeSingle();
+  const{data,error}=await SB.from('saves').select('data').eq('user_id',session.user.id).maybeSingle();
+  if(error){syncErr=error.message;return false}
   const c=data&&data.data;
-  if(c&&c.roster&&(!G||(c.ts||0)>(G.ts||0))){localStorage.setItem(KEY,JSON.stringify(c));return true}
-  if(G)cloudPush();
- }catch(e){}return false}
+  if(c&&c.roster&&(!G||score(c)>score(G)||(score(c)===score(G)&&(c.ts||0)>(G.ts||0)))){localStorage.setItem(KEY,JSON.stringify(c));return true}
+  if(G)await cloudSave();
+ }catch(e){syncErr=String(e.message||e)}return false}
 function accountUI(){
  const old=document.getElementById('acct');if(old){old.remove();return}
  const d=document.createElement('div');d.id='acct';d.style.cssText='position:fixed;inset:0;z-index:98;background:rgba(23,18,15,.8);display:flex;align-items:center;justify-content:center;padding:16px';
@@ -957,7 +961,12 @@ function accountUI(){
   const{data:{session}}=await SB.auth.getSession();
   if(session){
    box.insertAdjacentHTML('beforeend','<div>Eingeloggt. Dein Spielstand wird automatisch gespeichert und ist auf jedem Gerät derselbe.</div><div class="am"></div>');
-   box.appendChild(btn('Jetzt speichern',async()=>{await cloudPush();msg('Gespeichert ✔')}));
+   box.appendChild(btn('Jetzt speichern',async()=>{msg('…');const e=await cloudSave();msg(e?'Fehler: '+e:'Gespeichert ✔')}));
+   let sure=false;const ld=btn('Stand vom Konto laden',async()=>{if(!sure){sure=true;ld.textContent='Lokalen Stand ersetzen? Nochmal tippen';return}
+    const{data:{session}}=await SB.auth.getSession();const{data,error}=await SB.from('saves').select('data').eq('user_id',session.user.id).maybeSingle();
+    if(error||!data||!data.data||!data.data.roster){msg(error?'Fehler: '+error.message:'Im Konto liegt noch kein Spielstand.');return}
+    localStorage.setItem(KEY,JSON.stringify(data.data));location.reload()});box.appendChild(ld);
+   if(syncErr)msg('Letzter Sync-Fehler: '+syncErr);
    box.appendChild(btn('Ausloggen',async()=>{await SB.auth.signOut();draw()}));box.appendChild(close);return}
   const n=inp('Name'),pw=inp('Passwort (min. 6 Zeichen)','password');
   box.insertAdjacentHTML('beforeend','<div>Name + Passwort reicht, keine E-Mail. Passwort merken, es lässt sich nicht zurücksetzen!</div>');
@@ -970,7 +979,7 @@ function accountUI(){
    if(r.error){msg(/registered|exists/i.test(r.error.message)?'Name ist schon vergeben.':/invalid/i.test(r.error.message)?'Name oder Passwort falsch.':r.error.message);return}
    if(!r.data.session){msg('Bitte in Supabase die E-Mail-Bestätigung ausschalten.');return}
    if(await cloudPull()){location.reload();return}
-   cloudPush();draw()};
+   await draw();msg(syncErr?'Sync-Fehler: '+syncErr:'Eingeloggt ✔')};
   box.appendChild(btn('Einloggen',()=>go(false)));box.appendChild(btn('Neues Konto',()=>go(true)));box.appendChild(close)}
  draw()}
 {const b=document.createElement('button');b.textContent='👤';b.setAttribute('aria-label','Konto');b.style.cssText='position:fixed;top:max(6px,env(safe-area-inset-top,0px));right:6px;z-index:60;padding:2px 8px;font-size:18px;opacity:.85';b.onclick=accountUI;document.body.appendChild(b)}
