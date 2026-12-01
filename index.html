@@ -9,7 +9,7 @@
 html,body{height:100%}
 body{background:var(--desk);color:var(--ink);font:18px/1.25 var(--fb);overflow:hidden;-webkit-user-select:none;user-select:none}
 #app{height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;box-sizing:border-box;padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px));gap:8px}
-header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-right:46px}
 header>div{display:flex;gap:8px;flex:none}header .small{white-space:nowrap}
 #app:not(.wide) header h1{font-size:21px}
 h1{margin:0;font:26px/1 var(--fd);color:var(--paper);letter-spacing:1px}
@@ -22,6 +22,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 button:disabled{opacity:.4;cursor:default}
 .big{font:26px var(--fd);background:var(--gold);padding:12px}
 .small{font-size:16px;padding:3px 10px}
+.stages{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}.stages button{flex:1 1 auto;padding:4px 10px;font-size:16px}.stages button.on{background:var(--gold)}
 .evo{grid-column:1/-1;background:var(--gold);font-family:var(--fd);animation:blink .7s infinite alternate}
 @keyframes blink{from{box-shadow:0 4px 0 var(--ink),0 0 0 0 rgba(255,200,61,0)}to{box-shadow:0 4px 0 var(--ink),0 0 16px 6px #fff2a8;transform:scale(1.03)}}
 .note{background:var(--card);border:3px solid var(--ink);border-radius:12px;padding:8px 12px}
@@ -94,7 +95,7 @@ html,body{overflow:hidden}
 </style>
 
 <div id="app">
- <header><h1>PAPIERBANDE</h1><div><button id="back" class="small" hidden>🏃 Fliehen</button> <button id="snd" class="small">Ton: an</button></div></header>
+ <header><h1>PAPIERBANDE</h1><div><button id="back" class="small" hidden>🏃 Fliehen</button></div></header>
  <div id="tut" hidden></div>
  <div id="stage"><canvas id="cv" aria-label="Spielbühne"></canvas></div>
  <div id="panel"></div>
@@ -195,6 +196,11 @@ function newGame(starter){
 // Balance: Gegner richten sich nach dem Schnitt vom ganzen Deck, nicht nur nach dem Stärksten.
 const deckLv=()=>G?Math.round(G.team.reduce((a,i)=>a+G.roster[i].lv,0)/G.team.length):5;
 const stageInfo=n=>{const mine=G?G.team.length:1,boss=hasEvo()&&mine>=2,normal=Math.min(2,boss?mine-1:mine),avg=deckLv(),lv=Math.max(2,Math.min(n+1,avg-1));return{normal,boss,count:normal+(boss?1:0),lv,bossLv:Math.max(lv,avg-(mine<3?1:0))}};
+// Gegner sehen weiterentwickelt aus und behalten die Stufe, wenn man sie fängt. Nur Optik (look):
+// KP, Schaden und Verhalten bleiben wie vorher, die Balance ändert sich nicht. Maßstab ist dein Deck.
+const foeLook=boss=>{if(!G)return 0;const ref=Math.max(0,...G.team.map(i=>G.roster[i].evo||0));
+ if(boss)return ref||(hasEvo()?1:0);
+ return ref?Math.max(0,ref-(Math.random()<.5?1:0)):0};
 // Boss-Dämpfer, nur solange er Gegner ist (gefangen hat er wieder seine vollen Werte): [KP, Schaden] je Sterne
 const BOSS_NERF={1:[.84,.8],2:[.78,.74],3:[.68,.65]};
 
@@ -241,7 +247,7 @@ function extras(c,id,t,mood,e){
   line(c,[[x*(sx-6),sy+2],[x*(sx+10),sy-4]],2.5,big?'#fff1a8':'#ffc83d');
  }
  if(big){ // Heiligenschein
-  const hy=-76+(fem?-9:-19)-52+Math.sin(t*3)*2;
+  const hy=-76+(fem?-9:-19)-56+Math.sin(t*3)*2;
   c.beginPath();c.ellipse(0,hy,24,7,0,0,7);c.lineWidth=9;c.strokeStyle=INK;c.stroke();c.lineWidth=5;c.strokeStyle='#ffe27a';c.stroke();
  }
  c.restore();
@@ -600,12 +606,12 @@ function battle(){
  backdrop(true);
  if(wheelOn()&&!bigWheel)wheel();
  for(const s of['foe','me']){
-  const side=B[s],f=act(s),v=side.v,p=pos(s),sc=Math.min(gsc()*(s==='me'?1:.92)*(f.boss?1.22:1),(p.y-98)/-bounds(f.id,f.evo||0).t);
-  if(!v.gone){shadow(p.x+v.dx,p.y,35*sc);ctx.save();ctx.translate(p.x+v.dx,p.y+v.dy);ctx.translate(0,-55*sc);ctx.rotate(v.rot);ctx.translate(0,55*sc);ctx.scale(sc*v.sx*(s==='me'?1:-1),sc*v.sy);drawGuy(ctx,f.id,now+(s==='me'?0:1.3),v.mood,f.evo||0);if(s==='foe'&&CAP)capDraw(ctx);ctx.restore()}
+  const side=B[s],f=act(s),v=side.v,p=pos(s),sc=Math.min(gsc()*(s==='me'?1:.92)*(f.boss?1.22:1),(p.y-98)/-bounds(f.id,f.evo||f.look||0).t);
+  if(!v.gone){shadow(p.x+v.dx,p.y,35*sc);ctx.save();ctx.translate(p.x+v.dx,p.y+v.dy);ctx.translate(0,-55*sc);ctx.rotate(v.rot);ctx.translate(0,55*sc);ctx.scale(sc*v.sx*(s==='me'?1:-1),sc*v.sy);drawGuy(ctx,f.id,now+(s==='me'?0:1.3),v.mood,f.evo||f.look||0);if(s==='foe'&&CAP)capDraw(ctx);ctx.restore()}
   // Namensschild
   const bw=W*.46,bx=s==='me'?W*.03:W*.51,by=10;
   poly([[bx,by],[bx+bw,by+2],[bx+bw-2,by+66],[bx+2,by+64]],'#fff8e8',3);
-  ctx.fillStyle=INK;ctx.textAlign='left';ctx.font="18px 'Patrick Hand',cursive";ctx.fillText((s==='me'?dn(f.id):DEFS[f.id].name)+(f.boss?' '+'★'.repeat(DEFS[f.id].rare):''),bx+8,by+19,bw-52);ctx.textAlign='right';ctx.fillText('Lv '+f.lv,bx+bw-8,by+19);ctx.textAlign='left';
+  ctx.fillStyle=INK;ctx.textAlign='left';ctx.font="18px 'Patrick Hand',cursive";ctx.fillText((s==='me'?dn(f.id):DEFS[f.id].name)+(f.boss?' '+'★'.repeat(DEFS[f.id].rare):'')+((f.evo||f.look)?' '+RANKS[Math.min(f.evo||f.look,RANKS.length-1)].split(' ')[0]:''),bx+8,by+19,bw-52);ctx.textAlign='right';ctx.fillText('Lv '+f.lv,bx+bw-8,by+19);ctx.textAlign='left';
   ctx.fillStyle=['#e4533d','#3d8fd1','#8a9a3b'][DEFS[f.id].type];ctx.fillRect(bx+8,by+25,72,16);
   ctx.fillStyle='#fff';ctx.font="13px 'Luckiest Guy',Impact";ctx.fillText(TYPES[DEFS[f.id].type],bx+12,by+38);
   ctx.fillStyle=INK;ctx.textAlign='right';ctx.font="16px 'Patrick Hand',cursive";ctx.fillText(Math.ceil(side.shown)+' KP',bx+bw-8,by+39);
@@ -791,8 +797,8 @@ async function sleeve(){
  v.dy=0;await wait(.2);beep(500,.6,'sine',.07,-400);
  await tween(.8,q=>{const e=ease(q);v.dx=-e*W*.55;v.dy=-Math.sin(q*Math.PI)*H*.3+e*H*.12;v.rot=-e*10;v.sx=v.sy=1-.8*e});
  v.gone=true;CAP=null;
- const id=f.id;f.hp=0;f.paid=true;G.roster[id]={lv:f.lv,xp:0};if(G.team.length<3)G.team.push(id);B.caught.push(id);save();
- say('GEFANGEN!',W/2,H*.42,'#8dff6a',50,1.6);log(DEFS[id].name+' steckt jetzt im Sleeve!');
+ const id=f.id;f.hp=0;f.paid=true;G.roster[id]={lv:f.lv,xp:0};if(f.look){G.roster[id].evo=f.look;G.roster[id].kills=EVO_GOALS[Math.min(f.look,EVO_GOALS.length)-1]}if(G.team.length<3)G.team.push(id);B.caught.push(id);save();
+ say('GEFANGEN!',W/2,H*.42,'#8dff6a',50,1.6);log(DEFS[id].name+' steckt jetzt im Sleeve!'+(f.look?' Schon '+RANKS[Math.min(f.look,RANKS.length-1)]+'!':''));
  [660,880,1320].forEach((q,k)=>setTimeout(()=>beep(q,.16),k*90));burst(pos('me').x,pos('me').y-60,40,['#fff','#ffc83d','#8dff6a']);await wait(.9);
  if(B.foe.team.every(m=>m.hp<=0))return finish(true);
  await swapIn('foe',B.foe.team.findIndex(m=>m.hp>0));
@@ -982,11 +988,45 @@ function renameUI(bt,id){
  const ok=()=>{const n=cleanName(inp.value);G.names=G.names||{};if(n)G.names[id]=n;else delete G.names[id];save();albumUI()};
  add('button','','Speichern',bt).onclick=ok;inp.onkeydown=e=>{if(e.key==='Enter')ok()};inp.focus();
 }
+let allStage=0;
+function allUI(){
+ tutHide();over.hidden=false;over.innerHTML='';over.scrollTop=0;
+ add('button','big','Zurück zum Album',over).onclick=albumUI;
+ add('h2','','Alle Knibblixe',over);
+ const ids=Object.keys(DEFS),have=ids.filter(i=>G.roster[i]).length;
+ add('p','',`Du hast ${have} von ${ids.length}. Wähl eine Stufe und tipp einen Knibblix an für die große Vorschau.`,over);
+ const bar=add('div','stages','',over),info=add('p','','',over),grid=add('div','starters','',over);
+ const stageText=e=>e?`<b>${RANKS[Math.min(e,RANKS.length-1)]}</b> · ab ${EVO_GOALS[Math.min(e,EVO_GOALS.length)-1]} besiegten Gegnern`+(e>=2?` · +${evoPct(e)} % KP und Schaden`:' · dritte Attacke'):'<b>Grundform</b>';
+ function render(){
+  [...bar.children].forEach((b,i)=>b.classList.toggle('on',i===allStage));info.innerHTML=stageText(allStage);grid.innerHTML='';
+  for(const id of ids){const d=DEFS[id],own=!!G.roster[id],b=add('button','',`<canvas></canvas><b>${own?dn(id):d.name}</b><span>${chip(d.type)}${d.rare?' '+'★'.repeat(d.rare):''}</span><span>${own?'✔ im Album':'noch nicht gefangen'}</span>`,grid);
+   portrait(b.querySelector('canvas'),id,allStage);b.onclick=()=>guyPreview(ids,id,allStage,render)}}
+ for(let e=0;e<=EVO_MAX;e++)add('button','',e?'Stufe '+e:'Normal',bar).onclick=()=>{allStage=e;render()};
+ render();
+}
+function guyPreview(ids,start,ev0,onClose){
+ let ix=ids.indexOf(start),ev=ev0,mood='idle';const MOODS=['idle','win','dance'];
+ const ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;z-index:97;background:radial-gradient(circle at 50% 40%,#5a4350,#17120f);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;box-sizing:border-box;overflow-y:auto';
+ const head=add('div','',"",ov);head.style.cssText='text-align:center;color:var(--paper);max-width:420px';
+ const S=Math.round(Math.min(innerWidth-24,innerHeight*.46,420)),N=S*2,cvs=document.createElement('canvas');cvs.width=cvs.height=N;cvs.style.cssText='width:'+S+'px;height:'+S+'px;flex:none;touch-action:manipulation';ov.appendChild(cvs);
+ const c=cvs.getContext('2d'),bar=add('div','stages','',ov),nav=add('div','stages','',ov);bar.style.maxWidth=nav.style.maxWidth='420px';
+ const upd=()=>{const id=ids[ix],d=DEFS[id];[...bar.children].forEach((b,i)=>b.classList.toggle('on',i===ev));
+  head.innerHTML=`<div style="font:26px var(--fd);color:var(--gold)">${G.roster[id]?dn(id):d.name}</div><div>${chip(d.type)}${d.rare?' '+'★'.repeat(d.rare):''} · ${ev?RANKS[Math.min(ev,RANKS.length-1)]:'Grundform'}</div><div style="font-size:16px">${ev?'ab '+EVO_GOALS[Math.min(ev,EVO_GOALS.length)-1]+' besiegten Gegnern'+(ev>=2?' · +'+evoPct(ev)+' % KP und Schaden':' · dritte Attacke'):d.gag}</div>`};
+ for(let e=0;e<=EVO_MAX;e++)add('button','',e?'Stufe '+e:'Normal',bar).onclick=()=>{ev=e;allStage=e;upd()};
+ const go=d=>{ix=(ix+d+ids.length)%ids.length;upd()};
+ add('button','','◀',nav).onclick=()=>go(-1);add('button','','Schließen',nav).onclick=()=>{ov.remove();onClose&&onClose()};add('button','','▶',nav).onclick=()=>go(1);
+ cvs.onclick=()=>{mood=MOODS[(MOODS.indexOf(mood)+1)%3];beep(500+MOODS.indexOf(mood)*150,.08)};
+ function frame(ts){if(!ov.isConnected)return;const t=ts/1000,id=ids[ix],q=bounds(id,ev),k=Math.min(N*.74/(q.r-q.l),N*.8/(q.b-q.t));
+  c.clearRect(0,0,N,N);c.fillStyle='rgba(0,0,0,.35)';c.beginPath();c.ellipse(N/2,N*.88+4,N*.2,N*.035,0,0,7);c.fill();
+  c.save();c.translate(N/2-(q.l+q.r)/2*k,N*.88-q.b*k);c.scale(k,k);drawGuy(c,id,t,mood,ev);c.restore();requestAnimationFrame(frame)}
+ document.body.appendChild(ov);upd();requestAnimationFrame(frame);
+}
 function albumUI(){
  tutHide();
  const top=over.hidden?0:over.scrollTop;over.hidden=false;over.innerHTML='';
  add('button','big','Zurück zur Base',over).onclick=()=>{over.hidden=true;campUI()};
  add('h2','','Sammelalbum',over);
+  add('button','','📖 Alle Knibblixe im Spiel ansehen',over).onclick=allUI;
  tutTip('album','Hier siehst du alle deine Knibblixe. <b>Ins Deck</b>: kommt mit ins Abenteuer, höchstens 3. Mit ✏️ gibst du ihnen eigene Namen.');sortTeam();add('p','',`Deck: ${G.team.length} von 3 · Das höchste Level kämpft zuerst`,over);
  const ids=Object.keys(G.roster).sort((a,b)=>(G.team.indexOf(a)+1||9)-(G.team.indexOf(b)+1||9));
  for(const id of ids){const d=DEFS[id],r=G.roster[id],inDeck=G.team.includes(id);
@@ -1005,7 +1045,7 @@ function startBattle(n){
  tutLeave();
  bigWheel=false;sortTeam();tweens.length=0;words.length=0;shots.length=0;scene='battle';back.hidden=false;cv.classList.remove('drag');over.hidden=true;
  const info=stageInfo(n),pool=[...FOES,...MINE.filter(i=>!G.roster[i])].sort(()=>Math.random()-.5);
- const mine=G.team.map(id=>{const m=mk(id,G.roster[id].lv,G.roster[id].evo||0);if(G.roster[id].hurt){m.hp=Math.ceil(m.max/2);m.weak=1;delete G.roster[id].hurt}return m}),foes=pool.slice(0,info.normal).map(id=>mk(id,info.lv));if(info.boss){const bid=pickBoss(),[kp,dm]=BOSS_NERF[DEFS[bid].rare],b=mk(bid,info.bossLv);b.boss=1;b.dm=dm*(info.normal<2?.9:1);b.hp=b.max=Math.round(DEFS[bid].hp*lvMul(b.lv)*kp);foes.push(b)}
+ const mine=G.team.map(id=>{const m=mk(id,G.roster[id].lv,G.roster[id].evo||0);if(G.roster[id].hurt){m.hp=Math.ceil(m.max/2);m.weak=1;delete G.roster[id].hurt}return m}),foes=pool.slice(0,info.normal).map(id=>{const m=mk(id,info.lv);m.look=foeLook(false);return m});if(info.boss){const bid=pickBoss(),[kp,dm]=BOSS_NERF[DEFS[bid].rare],b=mk(bid,info.bossLv);b.boss=1;b.look=foeLook(true);b.dm=dm*(info.normal<2?.9:1);b.hp=b.max=Math.round(DEFS[bid].hp*lvMul(b.lv)*kp);foes.push(b)}
  B={stage:n,hasBoss:info.boss,tut:!!(G.tut&&!G.tut.sleeve),sleeves:1,gain:{},caught:[],me:{team:mine,i:0,v:newActor(),cd:0,shown:mine[0].hp},foe:{team:foes,i:0,v:newActor(),cd:0,shown:foes[0].hp},busy:false,over:false,forced:false,reveal:null};
  say('ABENTEUER!',W/2,H*.45,'#ffc83d',46,1.2);say(info.boss?'Am Ende wartet ein BOSS!':'Du hast 1 Sleeve',W/2,H*.58,'#fff',24,1.8);{const wk=mine.filter(m=>m.weak);if(wk.length)say('🤕 '+wk.map(m=>dn(m.id)).join(', ')+' startet geschwächt',W/2,H*.68,'#ff9a8a',20,2.6)}beep(392,.15);fightUI();
 }
@@ -1040,7 +1080,6 @@ function teamRow(){
   e.onclick=async()=>{if(B.busy||(!B.forced&&B.me.cd>0))return;if(B.forced){B.forced=false;B.busy=true;panelBusy();await swapIn('me',i);B.busy=false;fightUI()}else turn({swap:i})}});
 }
 back.onclick=flee;
-document.getElementById('snd').onclick=e=>{sound=!sound;e.target.textContent='Ton: '+(sound?'an':'aus')};
 
 /* ---------- Tutorial mit Standard-Heini ---------- */
 const app=document.getElementById('app'),tutEl=document.getElementById('tut');
