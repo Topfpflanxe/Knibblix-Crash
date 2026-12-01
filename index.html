@@ -107,7 +107,13 @@ const EVO_KILLS=5,HOUR=3600000,MAXP=9;
 const fmt=ms=>{const t=Math.ceil(ms/1000),h=t/3600|0,m=(t%3600)/60|0,x=t%60;return(h?h+':':'')+String(m).padStart(h?2:1,'0')+':'+String(x).padStart(2,'0')};
 function brewTick(){if(!G)return;const n=Date.now();let ch=false;while(G.brewQ>0&&n>=G.brewEnd){G.potions++;G.brewQ--;G.brewEnd=G.brewQ>0?G.brewEnd+HOUR:0;ch=true}if(ch)save()}
 let brewTimer=null;
-const dn=id=>{if(G&&G.nick&&G.team[0]!==G.nick.id){delete G.nick;save()}return G&&G.nick&&G.nick.id===id?G.nick.name:DEFS[id].name};
+const cleanName=n=>String(n||'').replace(/[<>&"]/g,'').trim().slice(0,12);
+const dn=id=>(G&&G.names&&cleanName(G.names[id]))||DEFS[id].name; // eigene Knibblixe
+const nm=(s,id)=>s==='me'?dn(id):DEFS[id].name; // Gegner behalten ihren Originalnamen
+// Main = höchstes Level im Deck (bei Gleichstand bleibt die Reihenfolge). Steht vorne und kämpft zuerst.
+const sortTeam=()=>{if(G)G.team.sort((a,b)=>G.roster[b].lv-G.roster[a].lv)};
+// Alten Einzel-Spitznamen übernehmen
+const migrate=()=>{if(G&&G.nick){G.names=G.names||{};if(DEFS[G.nick.id])G.names[G.nick.id]=G.nick.name;delete G.nick}};
 const readyEvo=()=>G?Object.keys(G.roster).filter(i=>(G.roster[i].kills||0)>=EVO_KILLS&&!G.roster[i].evo):[];
 const ELEM=false; // Schere-Stein-Papier-System: erst mit mehr Knibblixen einschalten
 const wheelOn=()=>ELEM||!!(B&&B.me&&B.me.team.some(m=>m.evo)); // Kreis zeigen: Element-System an ODER Faltmeister im Team
@@ -141,7 +147,7 @@ const KONTER={paule:['Gegenfalz','dash','KNICKS!'],rudi:['Klingenbrecher','slam'
 for(const[id,k]of Object.entries(KONTER))DEFS[id].moves.push([k[0],18,.1,k[1],k[2]]);
 DEFS.sven.moves[0][2]=DEFS.sven.moves[1][2]=.22;DEFS.sven.moves[2][2]=.5;
 DEFS.sven.gag='Der Sonderling: wenig KP, aber ständig Krits.';
-const AB={tank:['Dicke Pappe','nimmt 25 % weniger Schaden'],vamp:['Saugnapf','heilt 30 % des Schadens'],thorn:['Stachelfalz','wirft 20 % Schaden zurück'],crit:['Glückspilz','+20 % Krit-Chance'],rage:['Wutfalte','+35 % Schaden unter halben KP'],last:['Zähes Papier','überlebt einen K.O. mit 1 KP'],fast:['Blitzfalz','schlägt immer zuerst'],dodge:['Seifenglatt','weicht 20 % aus'],regen:['Selbstklebend','heilt 8 % KP pro Runde']};
+const AB={tank:['Dicke Pappe','nimmt 25 % weniger Schaden'],vamp:['Saugnapf','heilt 30 % des Schadens'],thorn:['Stachelfalz','wirft 20 % Schaden zurück'],crit:['Glückspilz','+20 % Krit-Chance'],rage:['Wutfalte','+35 % Schaden unter halben KP'],last:['Zähes Papier','überlebt einen K.O. mit 1 KP'],fast:['Blitzfalz','schlägt immer zuerst'],dodge:['Seifenglatt','weicht 20 % aus'],regen:['Selbstklebend','heilt 3 % KP pro Runde']};
 const LEG=Object.keys(DEFS).filter(i=>DEFS[i].rare);
 const abOf=x=>DEFS[x.id].ab,abMul=(a,d)=>(abOf(d)==='tank'?.75:1)*(abOf(a)==='rage'&&a.hp<a.max/2?1.35:1);
 const hasEvo=()=>!!G&&Object.values(G.roster).some(r=>r.evo);
@@ -152,16 +158,24 @@ const INFO={paule:'Ausgewogen. Der ehrliche Allrounder.',rudi:'Flink. Schlägt o
 /* ---------- Spielstand, Level ---------- */
 const KEY='papierbande-v2';
 let G=null;
-try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&x.roster&&x.team&&x.team.every(i=>DEFS[i]&&x.roster[i]))G=x;if(G){G.team=G.team.slice(0,3);if(G.potions==null){G.potions=5;G.brewQ=0;G.brewEnd=0}}}catch(e){}
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x&&x.roster&&x.team&&x.team.every(i=>DEFS[i]&&x.roster[i]))G=x;if(G){G.team=G.team.slice(0,3);if(G.potions==null){G.potions=5;G.brewQ=0;G.brewEnd=0}migrate();sortTeam()}}catch(e){}
 function save(){try{if(G)G.ts=Date.now();localStorage.setItem(KEY,JSON.stringify(G))}catch(e){}cloudPush()}
 const lvMul=l=>1+.08*(l-1);
-const maxHp=(id,l)=>Math.round(DEFS[id].hp*lvMul(l));
+// Gefangene Bosse: krass, aber kein Ersatz für den Main. Faktor für KP und Schaden, pro Boss ausgetestet.
+// Ziel: 2 Level unter dem Main verliert er meistens knapp, auf gleichem Level ist er stärker.
+const OWN={tilda:.82,ralf:.82,lena:.85,lorenz:.72,klaus:.77,sieglinde:.76,theo:.81,konrad:.71,otto:.67,annabelle:.65};
+const ownMul=id=>OWN[id]||1;
+const maxHp=(id,l)=>Math.round(DEFS[id].hp*lvMul(l)*ownMul(id));
 const need=l=>30+12*l;
 function newGame(starter){
  G={starter,roster:{[starter]:{lv:5,xp:0}},team:[starter],stage:1,sel:1,wins:0,plots:[false,false],tut:{},potions:5,brewQ:0,brewEnd:0};save();
 }
 // Nie mehr Gegner als eigene Knibblixe. Der Boss zählt mit und kommt erst ab 2 Knibblixen.
-const stageInfo=n=>{const mine=G?G.team.length:1,boss=hasEvo()&&mine>=2,normal=Math.min(2,boss?mine-1:mine);return{normal,boss,count:normal+(boss?1:0),lv:n+1}};
+// Balance: Gegner richten sich nach dem Schnitt vom ganzen Deck, nicht nur nach dem Stärksten.
+const deckLv=()=>G?Math.round(G.team.reduce((a,i)=>a+G.roster[i].lv,0)/G.team.length):5;
+const stageInfo=n=>{const mine=G?G.team.length:1,boss=hasEvo()&&mine>=2,normal=Math.min(2,boss?mine-1:mine),avg=deckLv(),lv=Math.max(2,Math.min(n+1,avg-1));return{normal,boss,count:normal+(boss?1:0),lv,bossLv:Math.max(lv,avg-(mine<3?1:0))}};
+// Boss-Dämpfer, nur solange er Gegner ist (gefangen hat er wieder seine vollen Werte): [KP, Schaden] je Sterne
+const BOSS_NERF={1:[.84,.8],2:[.78,.74],3:[.68,.65]};
 
 /* ---------- Ton ---------- */
 let ac=null,sound=true;
@@ -350,8 +364,7 @@ function base(dt){
   ctx.save();ctx.translate(g.x+(g.partner?Math.sin(now*17)*5*g.dir:0),g.y+off);if(rot){ctx.translate(0,-32);ctx.rotate(rot);ctx.translate(0,32)}ctx.scale(sc*g.dir,sc*sy);drawGuy(ctx,g.id,now+g.id.length,g.partner?'hurt':g.mood);ctx.restore();
   if(g.mood==='sleep')for(let i=0;i<3;i++){const q=(now*.5+i/3)%1;ctx.globalAlpha=1-q;outlined('z',g.x+12+q*17,g.y-62-q*30,11+q*9,'#fff');ctx.globalAlpha=1}
   if(g.partner&&g.dir>0){const mx=(g.x+g.partner.x)/2;for(let i=0;i<4;i++)oval(ctx,mx+Math.cos(now*9+i*1.6)*14,g.y-9+Math.sin(now*11+i*2)*5,9,8,'#fff8e8',3);if(Math.random()<dt*3)say(['PAFF','AUA','HEY!','BONK'][Math.random()*4|0],...toScreen(mx,g.y-68),'#ffc83d',17,.6)}
-  if(G&&G.team[0]===g.id)outlined('★',g.x,g.y-77+off,22,'#ffc83d');
-  if(picked===g.id)outlined(DEFS[g.id].name,g.x,g.y-95+off,15,'#fff');
+  if(picked===g.id)outlined(dn(g.id),g.x,g.y-95+off,15,'#fff');
  }});
  items.sort((a,b)=>a.y-b.y).forEach(i=>i.f());
  outlined('ABENTEUER',SPOTS.gate.x,SPOTS.gate.y-142,20,'#ffc83d');
@@ -395,19 +408,28 @@ cv.addEventListener('wheel',e=>{if(scene!=='camp')return;e.preventDefault();zmul
 
 /* ---------- Kampf ---------- */
 let B=null;
-const mk=(id,lv=5,evo=0)=>({id,lv,evo,hp:maxHp(id,lv),max:maxHp(id,lv),ap:[...AP],seen:new Set(),paid:false});
+const mk=(id,lv=5,evo=0)=>({id,lv,evo,dm:ownMul(id),hp:maxHp(id,lv),max:maxHp(id,lv),ap:[...AP],seen:new Set(),paid:false});
 const power=(att,def,m)=>m===MAIN?((att.evo||ELEM)?(((a,b)=>(a+1)%3===b?1.8:(b+1)%3===a?.5:1)(DEFS[att.id].type,DEFS[def.id].type)):1):ELEM&&m===COUNTER&&DEFS[def.id].type===(DEFS[att.id].type+2)%3?ADV:1;
+const killXp=lv=>34+12*lv;
+// XP gutschreiben, schwächere holen schneller auf. Gibt die Anzahl Level-Ups zurück.
+function giveXp(id,amount,foeLv,slot=0){
+ const r=G.roster[id],catchUp=Math.max(.5,Math.min(2,1+.15*(foeLv-r.lv))),got=Math.max(1,Math.round(amount*catchUp)),m=B.me.team.find(x=>x.id===id);let ups=0;
+ r.xp+=got;B.gain[id]=(B.gain[id]||0)+got;
+ while(r.lv<30&&r.xp>=need(r.lv)){r.xp-=need(r.lv);r.lv++;if(m){const hp=maxHp(id,r.lv);if(m.hp>0)m.hp+=hp-m.max;m.max=hp;m.lv=r.lv}
+  const y=H*.5+(slot+ups)*34;say(dn(id)+': LEVEL '+r.lv+'!',W/2,y,'#d3a8ff',24,2);if(ELEM&&r.lv===COUNTER_LV)say('NEUE KONTER-ATTACKE!',W/2,y+30,'#8dff6a',24,2.4);ups++;
+  [660,880,1320].forEach((q,k)=>setTimeout(()=>beep(q,.16),k*90))}
+ return ups;
+}
+// Pro besiegtem Gegner: Killer 100 %, wer mitgekämpft hat 40 %
 function award(f){
- f.paid=true;const base=34+12*f.lv,alive=B.me.team.filter(m=>m.hp>0),part=alive.filter(m=>f.seen.has(m.id));let ups=0;
- for(const m of alive){
-  const r=G.roster[m.id],catchUp=Math.max(.35,Math.min(2,1+.15*(f.lv-r.lv)));
-  const got=Math.max(1,Math.round(base*catchUp*(part.includes(m)?1/part.length:.1)));
-  r.xp+=got;B.gain[m.id]=(B.gain[m.id]||0)+got;
-  while(r.lv<30&&r.xp>=need(r.lv)){r.xp-=need(r.lv);r.lv++;const nm=maxHp(m.id,r.lv);m.hp+=nm-m.max;m.max=nm;m.lv=r.lv;
-   say(DEFS[m.id].name+': LEVEL '+r.lv+'!',W/2,H*.5+ups*34,'#d3a8ff',24,2);if(ELEM&&r.lv===COUNTER_LV)say('NEUE KONTER-ATTACKE!',W/2,H*.5+ups*34+30,'#8dff6a',24,2.4);ups++;
-   [660,880,1320].forEach((q,k)=>setTimeout(()=>beep(q,.16),k*90))}
- }
+ f.paid=true;let ups=0;
+ for(const m of B.me.team){const share=m.id===f.killer?1:m.hp>0&&f.seen.has(m.id)?.4:0;if(share)ups+=giveXp(m.id,killXp(f.lv)*share,f.lv,ups)}
  save();return ups;
+}
+// Abenteuer geschafft: jeder im Deck (auch K.O.) bekommt etwa die XP von einem Kill. Zählt NICHT als Kill.
+function winBonus(){
+ const lv=Math.round(B.foe.team.reduce((a,f)=>a+f.lv,0)/B.foe.team.length);let ups=0;
+ for(const m of B.me.team)if(G.roster[m.id])ups+=giveXp(m.id,killXp(lv),lv,ups);
 }
 const act=s=>B[s].team[B[s].i];
 const newActor=()=>({dx:0,dy:0,rot:0,sx:1,sy:1,mood:'idle',gone:false});
@@ -475,12 +497,12 @@ async function strike(s,m,fixed){
  const o=s==='me'?'foe':'me',att=act(s),def=act(o);if(att.hp<=0||def.hp<=0)return;
  const[name,dmg,crit,kind,word]=DEFS[att.id].moves[m];
  if(fixed==null&&att.ap[m]!=null)att.ap[m]--;
- log(fixed!=null?'Nachschlag: '+name+'!':DEFS[att.id].name+' setzt '+name+' ein!');
+ log(fixed!=null?'Nachschlag: '+name+'!':nm(s,att.id)+' setzt '+name+' ein!');
  const back=await anim(s,kind);
  const v=B[o].v,p=pos(o),dir=s==='me'?1:-1;
  if(s==='me')def.seen.add(att.id);else att.seen.add(def.id);
  const k=fixed==null?power(att,def,m):1,isCrit=fixed==null&&Math.random()<crit+(abOf(att)==='crit'?.2:0);
- let hurt=fixed!=null?fixed:Math.max(1,Math.round(dmg*lvMul(att.lv)*k*(isCrit?1.6:1)*abMul(att,def)*(.9+Math.random()*.2)));
+ let hurt=fixed!=null?fixed:Math.max(1,Math.round(dmg*lvMul(att.lv)*k*(isCrit?1.6:1)*abMul(att,def)*(att.dm||1)*(.9+Math.random()*.2)));
  if(abOf(def)==='dodge'&&fixed==null&&Math.random()<.2){hurt=0;say('AUSGEWICHEN!',p.x,p.y-100*gsc(),'#9fe3ff',28,1)}
  if(abOf(def)==='last'&&def.hp-hurt<=0&&!def.lastUsed){def.lastUsed=1;hurt=def.hp-1;say('ZÄH!',p.x,p.y-100*gsc(),'#9fe3ff',28,1)}
  if(B.tut&&s==='me'&&hurt>0&&def.hp/def.max>.3)hurt=Math.min(hurt,def.hp-Math.ceil(def.max*.25));
@@ -500,8 +522,9 @@ async function strike(s,m,fixed){
  if(back)await back();
  await wait(.2);
  if(def.hp<=0){
-  if(s==='me'&&G.roster[att.id]){const rr=G.roster[att.id];rr.kills=(rr.kills||0)+1;if(rr.kills===EVO_KILLS&&!rr.evo)setTimeout(()=>say(DEFS[att.id].name+' ist bereit fürs Training!',W/2,H*.3,'#ffc83d',24,2.4),1300)}
-  say('ZERKNÜLLT!',p.x+(o==='foe'?-20:20),p.y-110*gsc(),'#ffc83d',32,1.2);log(DEFS[def.id].name+' ist zerknüllt!');v.mood='hurt';rustle(.7,.4,1800);
+  if(s==='me')def.killer=att.id;
+  if(s==='me'&&G.roster[att.id]){const rr=G.roster[att.id];rr.kills=(rr.kills||0)+1;if(rr.kills===EVO_KILLS&&!rr.evo)setTimeout(()=>say(dn(att.id)+' ist bereit fürs Training!',W/2,H*.3,'#ffc83d',24,2.4),1300)}
+  say('ZERKNÜLLT!',p.x+(o==='foe'?-20:20),p.y-110*gsc(),'#ffc83d',32,1.2);log(nm(o,def.id)+' ist zerknüllt!');v.mood='hurt';rustle(.7,.4,1800);
   await tween(.5,q=>{v.sx=v.sy=1-.65*ease(q);v.rot=q*9});
   await tween(.45,q=>{v.dx=dir*q*W*.55;v.dy=-Math.sin(q*2.4)*H*.35;v.rot=9+q*14});
   v.gone=true;
@@ -511,7 +534,7 @@ async function strike(s,m,fixed){
 async function swapIn(s,i){
  const v=B[s].v,dir=s==='me'?-1:1;
  if(!v.gone){rustle(.2,.15,3000);await tween(.25,p=>{v.dx=dir*p*W*.45;v.sx=1-.8*p})}
- B[s].i=i;B[s].shown=act(s).hp;Object.assign(v,newActor());log(DEFS[act(s).id].name+' springt rein!');if(act(s).boss){say('★ BOSS ★',W/2,H*.3,'#ffc83d',42,1.6);beep(110,.5,'sawtooth',.1,-40)}
+ B[s].i=i;B[s].shown=act(s).hp;Object.assign(v,newActor());log(nm(s,act(s).id)+' springt rein!');if(act(s).boss){say('★ BOSS ★',W/2,H*.3,'#ffc83d',42,1.6);beep(110,.5,'sawtooth',.1,-40)}
  await tween(.35,p=>{v.dy=-(1-p*p)*H*.7;v.rot=(1-p)*6});v.dy=v.rot=0;v.sy=.65;v.sx=1.35;shake=6;beep(130,.15,'square',.1,-60);burst(pos(s).x,pos(s).y,14,['#d9c48f','#fff']);await wait(.12);v.sx=v.sy=1;await wait(.2);
 }
 function foeChoose(){
@@ -526,7 +549,7 @@ async function turn(mine){
  if(B.busy||B.over)return;B.busy=true;
  const foe=foeChoose(); // Gegner wählt blind: kennt deine Wahl nicht
  panelBusy();
- const label=(s,c)=>c.swap!=null?['WECHSEL!',DEFS[B[s].team[c.swap].id].name]:[DEFS[act(s).id].moves[c.move][0].toUpperCase(),DEFS[act(s).id].name];
+ const label=(s,c)=>c.swap!=null?['WECHSEL!',nm(s,B[s].team[c.swap].id)]:[DEFS[act(s).id].moves[c.move][0].toUpperCase(),nm(s,act(s).id)];
  const[a,b]=label('me',mine),[c,d]=label('foe',foe);
  const mt=DEFS[act('me').id].type,ft=DEFS[act('foe').id].type;
  const chaser=foe.swap!=null&&mine.move!=null&&beats(mt,ft)?'me':mine.swap!=null&&foe.move!=null&&beats(ft,mt)?'foe':null;
@@ -549,7 +572,7 @@ async function turn(mine){
   if(queue.length===2){const x=DEFS[act('me').id].spd+(abOf(act('me'))==='fast'?99:0),y=DEFS[act('foe').id].spd+(abOf(act('foe'))==='fast'?99:0);if(!(x===y?Math.random()<.5:x>y))queue.reverse()}
   for(const[s,m,who]of queue){if(act(s)===who&&who.hp>0)await strike(s,m)}
  }
- for(const k of['me','foe']){const a=act(k);if(a.hp>0&&abOf(a)==='regen')a.hp=Math.min(a.max,a.hp+Math.round(a.max*.08))}
+ for(const k of['me','foe']){const a=act(k);if(a.hp>0&&abOf(a)==='regen')a.hp=Math.min(a.max,a.hp+Math.round(a.max*(DEFS[a.id].rare?.03:.08)))}
  let ups=0;for(const f of B.foe.team)if(f.hp<=0&&!f.paid)ups+=award(f);
  if(ups)await wait(1.5);
  if(B.foe.team.every(m=>m.hp<=0))return finish(true);
@@ -641,10 +664,10 @@ function finish(win){
  for(const m of B.me.team){const r=G.roster[m.id];if(r){if(m.hp<=0)r.hurt=1;else delete r.hurt}}
  B.over=true;back.hidden=true;B[win?'me':'foe'].v.mood='win';if(win)B.me.v.mood='dance';
  say(win?'GEWONNEN!':'VERLOREN…',W/2,H*.4,win?'#ffc83d':'#cfd6e6',48,4);
- if(win){G.wins++;if(B.stage===G.stage)G.stage++;for(let i=0;i<5;i++)setTimeout(()=>{if(scene==='battle'){burst(Math.random()*W,H*.35,30,['#e4533d','#3d8fd1','#ffc83d','#8a9a3b','#fff']);beep([523,659,784,1047,1319][i],.2)}},i*180)}else beep(330,.8,'sawtooth',.07,-220);
+ if(win){winBonus();G.wins++;if(B.stage===G.stage)G.stage++;for(let i=0;i<5;i++)setTimeout(()=>{if(scene==='battle'){burst(Math.random()*W,H*.35,30,['#e4533d','#3d8fd1','#ffc83d','#8a9a3b','#fff']);beep([523,659,784,1047,1319][i],.2)}},i*180)}else beep(330,.8,'sawtooth',.07,-220);
  save();panel.innerHTML='';panel.className='fight';
- const got=B.caught.map(id=>`<b>${DEFS[id].name} gefangen!</b>`).join('<br>')+(B.caught.length?'<br>':''),xp=Object.entries(B.gain).map(([id,v])=>`${DEFS[id].name} +${v} XP (Lv ${G.roster[id].lv})`).join('<br>')||'Diesmal keine Erfahrung.';
- add('div','note',got+(win&&[1,2].some(i=>!open_(i)&&G.wins>=LAND[i].wins)?'<b>In der Base kannst du ein Feld ausklappen!</b><br>':'')+xp);
+ sortTeam();save();const got=B.caught.map(id=>`<b>${DEFS[id].name} gefangen!</b>`).join('<br>')+(B.caught.length?'<br>':''),xp=Object.entries(B.gain).map(([id,v])=>`${dn(id)} +${v} XP (Lv ${G.roster[id].lv})`).join('<br>')||'Diesmal keine Erfahrung.';
+ add('div','note',got+(win&&[1,2].some(i=>!open_(i)&&G.wins>=LAND[i].wins)?'<b>In der Base kannst du ein Feld ausklappen!</b><br>':'')+(win?'<b>Abenteuer geschafft: Bonus-XP für alle im Deck!</b><br>':'')+xp);
  add('button','big',win?'Nächstes Abenteuer':'Nochmal').onclick=()=>startBattle(G.stage);add('button','','Zur Base').onclick=goCamp;
  tutResult(win);
 }
@@ -680,16 +703,16 @@ const triangle=()=>`${chip(0)} schlägt ${chip(1)} · ${chip(1)} schlägt ${chip
 function xpBar(id){const r=G.roster[id];return`<div class="xp"><i style="width:${r.xp/need(r.lv)*100}%"></i></div>`}
 function campUI(){
  if(scene!=='camp'||!G)return;tutHide();brewTick();panel.innerHTML='';panel.className='';
- if(picked){const d=DEFS[picked],r=G.roster[picked];add('div','note',`<b>${G.team[0]===picked?'★ ':''}${dn(picked)}</b> ${chip(d.type)} Lv ${r.lv} · ${maxHp(picked,r.lv)} KP · XP ${r.xp}/${need(r.lv)}${xpBar(picked)}${d.gag}`)}
+ if(picked){const d=DEFS[picked],r=G.roster[picked];add('div','note',`<b>${dn(picked)}</b> ${chip(d.type)} Lv ${r.lv} · ${maxHp(picked,r.lv)} KP · XP ${r.xp}/${need(r.lv)}${xpBar(picked)}${d.gag}`)}
  else add('div','note','Wisch, um dich umzuschauen. Tipp Knibblixe, Tor oder Album an. 🧪 Tränke: '+G.potions+(open_(1)?' · Bastelecke antippen zum Brauen.':''));
  const row=add('div','row','');
  add('button','big','Abenteuer-Tor',row).onclick=gateUI;add('button','','Album',row).onclick=albumUI;
- const rd=readyEvo();if(rd.length){if(open_(2))add('button','evo','✨ '+rd.length+' bereit zum Weiterentwickeln!').onclick=trainingUI;else add('div','note','<b>'+DEFS[rd[0]].name+' ist bereit!</b> Schalte erst den Trainingsplatz frei.')}
+ const rd=readyEvo();if(rd.length){if(open_(2))add('button','evo','✨ '+rd.length+' bereit zum Weiterentwickeln!').onclick=trainingUI;else add('div','note','<b>'+dn(rd[0])+' ist bereit!</b> Schalte erst den Trainingsplatz frei.')}
  tutCamp();
 }
 function gateUI(){
- tutLeave();if(G.tut)G.tut.intro=1;picked=null;panel.innerHTML='';const i=stageInfo(G.stage),main=G.roster[G.team[0]].lv;
- add('div','note',`<b>Ein neues Abenteuer wartet!</b><br>${i.count} Gegner ab Level ${i.lv} · dein Main: Level ${main}`);
+ tutLeave();if(G.tut)G.tut.intro=1;picked=null;panel.innerHTML='';sortTeam();const i=stageInfo(G.stage);
+ add('div','note',`<b>Ein neues Abenteuer wartet!</b><br>${i.count} Gegner ab Level ${i.lv}${i.boss?' · Boss Level '+i.bossLv:''}<br>Dein Deck: Level ${G.team.map(t=>G.roster[t].lv).join(' · ')}`);
  add('button','big','Los!').onclick=()=>startBattle(G.stage);
  add('button','','Zurück').onclick=campUI;
  tutGate();
@@ -699,7 +722,7 @@ function portrait(c,id){const x=c.getContext('2d');c.width=140;c.height=168;x.tr
 function starterUI(){
  tutHide();over.hidden=false;over.innerHTML='';let sel=null;
  heiniBox(over,'Hi, ich bin <b>Standard-Heini</b>! Alle Knibblixe sind wie ich, nur mit verschiedenen Extras. Ich zeig dir alles. <b>Tipp unten deinen Starter an</b> und dann auf den gelben Knopf.');
- add('h2','','Wähl deinen Main',over);add('p','','Er startet auf Level 5. Weitere Knibblixe fängst du mit dem Sleeve.',over);
+ add('h2','','Wähl deinen ersten Knibblix',over);add('p','','Er startet auf Level 5. Weitere Knibblixe fängst du mit dem Sleeve.',over);
  const grid=add('div','starters','',over);let go;
  for(const id of STARTERS){const d=DEFS[id],b=add('button','',`<canvas></canvas><b>${d.name}</b><span>${chip(d.type)}</span><span>${INFO[id]}</span>`,grid);portrait(b.querySelector('canvas'),id);
   b.onclick=()=>{sel=id;[...grid.children].forEach(e=>e.classList.toggle('on',e===b));go.disabled=false;go.textContent='Los mit '+d.name+'!';beep(520,.12,'square',.06,300)}}
@@ -732,7 +755,7 @@ function evolve(id){
    draw(c,1,sc,t,q<.9?'win':'idle');
    if(q<.35){c.fillStyle='rgba(255,255,255,'+(1-q/.35)+')';c.fillRect(0,0,N,N)}
    const tz=q<.3?3-2*(q/.3):1;c.save();c.translate(N/2,N*.11);c.scale(tz,tz);c.rotate(-.04);ot('WEITERENTWICKLUNG!',0,0,N*.07,'#ffc83d');c.restore();
-   if(q>.5)ot(DEFS[id].name,N/2,N*.185,N*.06,'#fff');
+   if(q>.5)ot(dn(id),N/2,N*.185,N*.06,'#fff');
    if(q>1.1)ot('Neue Attacke: '+DEFS[id].moves[1][0],N/2,N*.93,N*.045,'#8dff6a');
    if(q>1.6){ot('Tippen zum Schließen',N/2,N*.985,N*.035,'#fff');done=true}
   }
@@ -763,31 +786,35 @@ function trainingUI(){
  add('h2','','Trainingsplatz',over);
  tutTip('train',`Wer <b>${EVO_KILLS} Gegner besiegt</b> hat, kann sich hier weiterentwickeln: größer und mit einer dritten Attacke. Ab dann warten in Abenteuern auch <b>Bosse</b>.`);
  const rd=readyEvo();
- add('p','',rd.length?`<b>${rd.length} bereit zum Weiterentwickeln!</b> Sie stehen ganz oben.`:`Besiege mit einem Knibblix ${EVO_KILLS} Gegner, dann kann er sich weiterentwickeln. Wer Faltmeister ist und dein Main ist, darf einen Namen bekommen. Der erste Faltmeister schaltet die Bosse am Ende der Abenteuer frei!`,over);
+ add('p','',rd.length?`<b>${rd.length} bereit zum Weiterentwickeln!</b> Sie stehen ganz oben.`:`Besiege mit einem Knibblix ${EVO_KILLS} Gegner, dann kann er sich weiterentwickeln. Der erste Faltmeister schaltet die Bosse am Ende der Abenteuer frei!`,over);
  const ids=Object.keys(G.roster).sort((a,b)=>(rd.includes(b)-rd.includes(a))||((G.team.indexOf(a)+1||9)-(G.team.indexOf(b)+1||9)));
- for(const id of ids){const d=DEFS[id],r=G.roster[id],main=G.team[0]===id,ready=rd.includes(id);
-  const e=add('div','entry'+(ready?' ready':''),`<canvas></canvas><div><b>${main?'★ ':''}${dn(id)}</b> ${chip(d.type)}<br>Level ${r.lv}${xpBar(id)}<small>${r.evo?'⭐ Faltmeister':ready?'Bereit zum Weiterentwickeln!':'Besiegt '+Math.min(r.kills||0,EVO_KILLS)+'/'+EVO_KILLS}</small></div><div class="btns"></div>`,over);
+ for(const id of ids){const d=DEFS[id],r=G.roster[id],ready=rd.includes(id);
+  const e=add('div','entry'+(ready?' ready':''),`<canvas></canvas><div><b>${dn(id)}</b> ${chip(d.type)}<br>Level ${r.lv}${xpBar(id)}<small>${r.evo?'⭐ Faltmeister':ready?'Bereit zum Weiterentwickeln!':'Besiegt '+Math.min(r.kills||0,EVO_KILLS)+'/'+EVO_KILLS}</small></div><div class="btns"></div>`,over);
   portrait(e.querySelector('canvas'),id);const bt=e.querySelector('.btns');
   if(ready)add('button','evo','✨ Weiterentwickeln!',bt).onclick=()=>evolve(id);
-  if(main&&r.evo){const inp=document.createElement('input');inp.maxLength=12;inp.placeholder='Name für deinen Main';inp.value=G.nick&&G.nick.id===id?G.nick.name:'';inp.style.cssText='font:inherit;padding:6px;border:3px solid var(--ink);border-radius:8px;min-width:0;-webkit-user-select:text;user-select:text';bt.appendChild(inp);
-   add('button','','Namen speichern',bt).onclick=()=>{const n=inp.value.replace(/[<>&]/g,'').trim().slice(0,12);if(n)G.nick={id,name:n};else delete G.nick;save();trainingUI()}}
   if(!bt.children.length)bt.remove()}
  over.scrollTop=top;
+}
+function renameUI(bt,id){
+ bt.innerHTML='';
+ const inp=document.createElement('input');inp.maxLength=12;inp.placeholder=DEFS[id].name;inp.value=(G.names&&G.names[id])||'';inp.setAttribute('aria-label','Name für '+DEFS[id].name);
+ inp.style.cssText='font:inherit;padding:6px;border:3px solid var(--ink);border-radius:8px;min-width:0;width:100%;-webkit-user-select:text;user-select:text';bt.appendChild(inp);
+ const ok=()=>{const n=cleanName(inp.value);G.names=G.names||{};if(n)G.names[id]=n;else delete G.names[id];save();albumUI()};
+ add('button','','Speichern',bt).onclick=ok;inp.onkeydown=e=>{if(e.key==='Enter')ok()};inp.focus();
 }
 function albumUI(){
  tutHide();
  const top=over.hidden?0:over.scrollTop;over.hidden=false;over.innerHTML='';
  add('button','big','Zurück zur Base',over).onclick=()=>{over.hidden=true;campUI()};
  add('h2','','Sammelalbum',over);
- tutTip('album','Hier siehst du alle deine Knibblixe. <b>Als Main wählen</b>: kämpft zuerst. <b>Ins Deck</b>: kommt mit ins Abenteuer, höchstens 3.');add('p','',`Deck: ${G.team.length} von 3 · ★ ist dein Main und kämpft zuerst`,over);
+ tutTip('album','Hier siehst du alle deine Knibblixe. <b>Ins Deck</b>: kommt mit ins Abenteuer, höchstens 3. Mit ✏️ gibst du ihnen eigene Namen.');sortTeam();add('p','',`Deck: ${G.team.length} von 3 · Das höchste Level kämpft zuerst`,over);
  const ids=Object.keys(G.roster).sort((a,b)=>(G.team.indexOf(a)+1||9)-(G.team.indexOf(b)+1||9));
- for(const id of ids){const d=DEFS[id],r=G.roster[id],inDeck=G.team.includes(id),main=G.team[0]===id;
-  const e=add('div','entry',`<canvas></canvas><div><b>${main?'★ ':''}${dn(id)}</b> ${chip(d.type)}<br>Level ${r.lv} · ${maxHp(id,r.lv)} KP · Tempo ${d.spd}${xpBar(id)}<small>${r.hurt?'🤕 startet mit halben KP · ':''}${d.ab?'🔹'+AB[d.ab][0]+' · ':''}${r.evo?'⭐ Faltmeister · ':(r.kills||0)>=EVO_KILLS?'Bereit! Weiterentwicklung im Trainingsplatz · ':'Besiegt '+Math.min(r.kills||0,EVO_KILLS)+'/'+EVO_KILLS+' · '}${(ELEM?d.moves.slice(0,r.lv>=COUNTER_LV?4:3):r.evo?[d.moves[0],d.moves[2],d.moves[1]]:[d.moves[0],d.moves[2]]).map(m=>m[0]).join(' · ')}</small></div><div class="btns"></div>`,over);
+ for(const id of ids){const d=DEFS[id],r=G.roster[id],inDeck=G.team.includes(id);
+  const e=add('div','entry',`<canvas></canvas><div><b>${dn(id)}</b> ${chip(d.type)}<br>Level ${r.lv} · ${maxHp(id,r.lv)} KP · Tempo ${d.spd}${xpBar(id)}<small>${r.hurt?'🤕 startet mit halben KP · ':''}${d.ab?'🔹'+AB[d.ab][0]+' · ':''}${r.evo?'⭐ Faltmeister · ':(r.kills||0)>=EVO_KILLS?'Bereit! Weiterentwicklung im Trainingsplatz · ':'Besiegt '+Math.min(r.kills||0,EVO_KILLS)+'/'+EVO_KILLS+' · '}${(ELEM?d.moves.slice(0,r.lv>=COUNTER_LV?4:3):r.evo?[d.moves[0],d.moves[2],d.moves[1]]:[d.moves[0],d.moves[2]]).map(m=>m[0]).join(' · ')}</small></div><div class="btns"></div>`,over);
   portrait(e.querySelector('canvas'),id);const bt=e.querySelector('.btns');
-  const m=add('button','',main?'Ist dein Main':'Als Main wählen',bt);m.disabled=main;
-  m.onclick=()=>{G.team=[id,...G.team.filter(t=>t!==id)].slice(0,3);save();albumUI()};
-  const t=add('button','',inDeck?'Aus dem Deck':'Ins Deck',bt);t.disabled=inDeck?main:G.team.length>=3;
-  t.onclick=()=>{G.team=inDeck?G.team.filter(x=>x!==id):[...G.team,id];save();albumUI()}}
+  const t=add('button','',inDeck?'Aus dem Deck':'Ins Deck',bt);t.disabled=inDeck?G.team.length<2:G.team.length>=3;
+  t.onclick=()=>{G.team=inDeck?G.team.filter(x=>x!==id):[...G.team,id];sortTeam();save();albumUI()};
+  add('button','','✏️ Name',bt).onclick=()=>renameUI(bt,id)}
  const missing=MINE.filter(i=>!G.roster[i]).length;if(missing)add('p','',`${missing} ${missing>1?'Plätze':'Platz'} noch leer. Klapp neue Felder aus!`,over);
  let sure=false;const res=add('button','small','Spielstand löschen',over);
  res.onclick=()=>{if(!sure){sure=true;res.textContent='Wirklich alles löschen? Nochmal tippen';return}try{localStorage.removeItem(KEY)}catch(e){}G=null;roam.length=0;unfold.fill(0);picked=null;panel.innerHTML='';starterUI()};
@@ -796,9 +823,9 @@ function albumUI(){
 function goCamp(){tutLeave();bigWheel=false;scene='camp';B=null;back.hidden=true;picked=null;bits.length=words.length=shots.length=0;tweens.length=0;shake=flash=0;cv.classList.add('drag');cam.x=500;cam.y=570;campUI()}
 function startBattle(n){
  tutLeave();
- bigWheel=false;tweens.length=0;words.length=0;shots.length=0;scene='battle';back.hidden=false;cv.classList.remove('drag');over.hidden=true;
+ bigWheel=false;sortTeam();tweens.length=0;words.length=0;shots.length=0;scene='battle';back.hidden=false;cv.classList.remove('drag');over.hidden=true;
  const info=stageInfo(n),pool=[...FOES,...MINE.filter(i=>!G.roster[i])].sort(()=>Math.random()-.5);
- const mine=G.team.map(id=>{const m=mk(id,G.roster[id].lv,G.roster[id].evo||0);if(G.roster[id].hurt){m.hp=Math.ceil(m.max/2);m.weak=1;delete G.roster[id].hurt}return m}),foes=pool.slice(0,info.normal).map(id=>mk(id,info.lv));if(info.boss){const bid=pickBoss(),r=DEFS[bid].rare,b=mk(bid,info.lv+1+r*2+(Math.random()*3|0));b.boss=1;foes.push(b)}
+ const mine=G.team.map(id=>{const m=mk(id,G.roster[id].lv,G.roster[id].evo||0);if(G.roster[id].hurt){m.hp=Math.ceil(m.max/2);m.weak=1;delete G.roster[id].hurt}return m}),foes=pool.slice(0,info.normal).map(id=>mk(id,info.lv));if(info.boss){const bid=pickBoss(),[kp,dm]=BOSS_NERF[DEFS[bid].rare],b=mk(bid,info.bossLv);b.boss=1;b.dm=dm*(info.normal<2?.9:1);b.hp=b.max=Math.round(DEFS[bid].hp*lvMul(b.lv)*kp);foes.push(b)}
  B={stage:n,hasBoss:info.boss,tut:!!(G.tut&&!G.tut.sleeve),sleeves:1,gain:{},caught:[],me:{team:mine,i:0,v:newActor(),cd:0,shown:mine[0].hp},foe:{team:foes,i:0,v:newActor(),cd:0,shown:foes[0].hp},busy:false,over:false,forced:false,reveal:null};
  say('ABENTEUER!',W/2,H*.45,'#ffc83d',46,1.2);say(info.boss?'Am Ende wartet ein BOSS!':'Du hast 1 Sleeve',W/2,H*.58,'#fff',24,1.8);{const wk=mine.filter(m=>m.weak);if(wk.length)say('🤕 '+wk.map(m=>dn(m.id)).join(', ')+' startet geschwächt',W/2,H*.68,'#ff9a8a',20,2.6)}beep(392,.15);fightUI();
 }
@@ -809,7 +836,7 @@ function fightUI(){
  add('div','',!ELEM?(wheelOn()?'Tipp den Kreis: Wer schlägt wen?':'Such dir einen Angriff aus!'):k>1?'Vorteil! Flucht wird bestraft.':k<1?(four?'Nachteil: Konter, Basis oder Wechsel.':'Nachteil: Basis oder wechseln.'):'Gleiche Art: Basis ist stärker.').id='log';
  const g=add('div','moves'+(four?' four':'')+(ELEM||f.evo?'':' two'),'');
  for(const i of ELEM?(four?[MAIN,0,2,COUNTER]:[MAIN,0,2]):(f.evo?[0,2,MAIN]:[0,2])){const m=d.moves[i],main=i===MAIN,left=f.ap[i],q=power(f,act('foe'),i),name=four?m[0]:m[0].replace('Taschentuch-','Taschentuch-<wbr>').replace('Mitternachts','Mitternachts<wbr>').replace('Schattenschnipp','Schatten<wbr>schnipp');
-  const dmg=Math.round(m[1]*lvMul(f.lv)*q)+' Schaden',ap=left==null?'AP ∞':'AP '+left+'/'+AP[i];
+  const dmg=Math.round(m[1]*lvMul(f.lv)*q*(f.dm||1))+' Schaden',ap=left==null?'AP ∞':'AP '+left+'/'+AP[i];
   const tag=main?TYPES[d.type]+(q>1?' ×1,8':q<1?' halb':''):i===0?'Basis':i===2?Math.round(m[2]*100)+'% Krit':'Konter gegen '+TYPES[(d.type+2)%3];
   const b=add('button',main?'main t'+d.type:'',`<b>${name}</b>`+(four?`<span>${dmg} · ${ap}</span><span>${tag}</span>`:`<span>${dmg}</span><span>${tag}</span><span>${ap}</span>`),g);b.disabled=left===0;b.onclick=()=>turn({move:i})}
  const fo=act('foe'),own=!!G.roster[fo.id],ok=B.sleeves>0&&(!B.hasBoss||fo.boss),fail=catchShown(fo);
@@ -828,7 +855,7 @@ function teamRow(){
  if(!B.forced)add('div','tri',B.me.cd?`<span>Wechsel gesperrt: noch ${B.me.cd} ${B.me.cd>1?'Züge':'Zug'}</span>`:'<span>Wechsel bereit</span>');
  const row=add('div','team','');
  B.me.team.forEach((m,i)=>{const d=DEFS[m.id],e=add('button',i===B.me.i?'on':'',`<canvas width="100" height="100"></canvas>${chip(d.type).replace('class="chip','style="font-size:10px;padding:1px 2px 0" class="chip')}<div class="hp"><i style="width:${m.hp/m.max*100}%"></i></div>`,row);
-  e.setAttribute('aria-label','Wechseln zu '+d.name);e.disabled=m.hp<=0||i===B.me.i||(!B.forced&&B.me.cd>0);
+  e.setAttribute('aria-label','Wechseln zu '+dn(m.id));e.disabled=m.hp<=0||i===B.me.i||(!B.forced&&B.me.cd>0);
   const c=e.querySelector('canvas').getContext('2d');c.translate(50,98);c.scale(.76,.76);drawGuy(c,m.id,1);
   e.onclick=async()=>{if(B.busy||(!B.forced&&B.me.cd>0))return;if(B.forced){B.forced=false;B.busy=true;panelBusy();await swapIn('me',i);B.busy=false;fightUI()}else turn({swap:i})}});
 }
@@ -872,7 +899,7 @@ function tutCamp(){
   ['Los gehts! Tipp auf <b>Abenteuer-Tor</b> (oder oben auf das Portal selbst).','#panel .row .big']],true);
  if(G.tut.result)tutShow('tour',[
   ['Zurück in der Base! Tipp einen <b>Knibblix</b> an, dann siehst du Level, KP und <b>XP</b>. Ist der lila Balken voll, steigt er ein Level auf.'],
-  ['Im <b>Album</b> wählst du deinen Main (★, kämpft zuerst) und stellst dein Deck mit bis zu <b>3 Knibblixen</b> zusammen.','#panel .row button:not(.big)'],
+  ['Im <b>Album</b> stellst du dein Deck mit bis zu <b>3 Knibblixen</b> zusammen und gibst ihnen Namen. Das höchste Level kämpft zuerst.','#panel .row button:not(.big)'],
   ['Du triffst nie auf <b>mehr Gegner, als du Knibblixe dabeihast</b>. Normal sind es höchstens 2, später kommt ein Boss dazu.'],
   ['<b>Verletzt</b> (🤕) ist, wer K.O. ging oder beim Fliehen leiden musste. Er startet das nächste Abenteuer mit halben KP.'],
   [`Mit genug <b>Siegen</b> klappst du neue Felder aus (antippen): die <b>Bastelecke</b> für Tränke (ab ${LAND[1].wins}) und den <b>Trainingsplatz</b> (ab ${LAND[2].wins}).`],
@@ -901,7 +928,7 @@ function tutFight(){
 function tutResult(win){
  if(!G.tut)return;tutHide();
  const got=B.caught.length?'Gefangen! Der Knibblix gehört jetzt dir. ':'';
- tutShow('result',[[got+'Für zerknüllte Gegner gibt es <b>XP</b>. '+(win?'Mit „Nächstes Abenteuer“ gehts weiter. ':'')+'Tipp jetzt auf <b>Zur Base</b>.','#panel button:last-child']],true);
+ tutShow('result',[[got+'Für zerknüllte Gegner gibt es <b>XP</b>, am meisten für den, der den Kill macht. Nach einem Sieg gibts Bonus-XP für alle. '+(win?'Mit „Nächstes Abenteuer“ gehts weiter. ':'')+'Tipp jetzt auf <b>Zur Base</b>.','#panel button:last-child']],true);
 }
 
 /* ---------- Schleife ---------- */
